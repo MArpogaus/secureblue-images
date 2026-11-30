@@ -86,7 +86,7 @@ To fork this repository and create your own signed container images:
      include:
      - image-name: kinoite-main-hardened
        extra-packages: krdp
-     - image-name: myimage    # your new image
+     - image-name: cosmic-main-hardened    # any image of ghcr.io/secureblue
        extra-packages: ''
    #+end_src
 
@@ -112,7 +112,7 @@ To fork this repository and create your own signed container images:
 
 ** Contributing
 
-Any contributions are greatly appreciated! If you have a question, an issue or would like to contribute, please read our [[file:CONTRIBUTING.md][contributing guidelines]].
+Contributions are welcome. Open an issue or a pull request.
 
 ** License
 
