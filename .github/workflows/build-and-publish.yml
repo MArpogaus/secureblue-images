@@ -8,7 +8,7 @@ on:
     # Publish semver tags as releases.
     tags: [v*.*.*]
      # don't rebuild if only documentation has changed
-    paths-ignore: ['**.md']
+    paths-ignore: ['**.md', '**.org']
   pull_request:
     branches: [main]
   workflow_dispatch:
