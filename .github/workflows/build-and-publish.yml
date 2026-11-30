@@ -47,6 +47,8 @@ jobs:
         BASE_IMAGE=ghcr.io/secureblue/${{ matrix.image-name }}:latest
         EXTRA_PACKAGES=${{ matrix.extra-packages }}
       slsa-verify-source: github.com/secureblue/secureblue
+      slsa-verify-branch: live
+      slsa-verify-workflow: build-all.yml
       cosign-public-key: https://raw.githubusercontent.com/secureblue/secureblue/refs/heads/live/cosign.pub
     secrets:
       SIGNING_SECRET: ${{ secrets.SIGNING_SECRET }}

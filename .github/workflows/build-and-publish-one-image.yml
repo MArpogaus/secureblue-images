@@ -13,11 +13,20 @@ on:
         required: true
       context:
         type: string
-        required: true
+        required: false
+        default: .   # as in the composite action, so a caller may omit it
       platform:
         type: string
         required: true
       slsa-verify-source:
+        type: string
+        required: false
+        default: ''
+      slsa-verify-branch:
+        type: string
+        required: false
+        default: ''
+      slsa-verify-workflow:
         type: string
         required: false
         default: ''
@@ -29,6 +38,18 @@ on:
         type: string
         required: false
         default: ''
+      free-disk-space:
+        type: boolean
+        required: false
+        default: true
+      overwrite-ref-tag:
+        type: string
+        required: false
+        default: ''
+      latest-tag:
+        type: boolean
+        required: false
+        default: true
     secrets:
       SIGNING_SECRET:
         required: true
@@ -39,37 +60,96 @@ jobs:
     outputs:
       FULL_IMAGE_REF: ${{ steps.build.outputs.full-image-ref }}
       IMAGE_DIGEST: ${{ steps.build.outputs.image-digest }}
+      JOB_NAME: ${{ steps.job.outputs.name }}
     permissions:
       contents: read
       packages: write
-      id-token: write
+      actions: read   # to read this job's name
+      # No id-token here: this job signs with --key env://, and only the
+      # provenance job below needs an OIDC token.
     steps:
+    # The attester matches jobs by the name the API shows, which starts with
+    # the caller's job key and can carry matrix values. Read it back.
+    - name: Find the name of this job
+      id: job
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        NAME=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs" \
+          --paginate --jq ".jobs[] | select(.status == \"in_progress\" and .runner_name == \"${RUNNER_NAME}\") | .name")
+        echo "name=${NAME}" >> "${GITHUB_OUTPUT}"
+
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
 
     - name: Build and Push Image
       id: build
-      uses: MArpogaus/image-builder-action@23ecaddddb8ce6c07fc4e50b96c1eecae2006f36  # v1.8.1
+      uses: MArpogaus/image-builder-action@bf343ab21b5e5058e260f4a016cb7e39d74d1fa2  # dev
       with:
         image-name: ${{ inputs.image-name }}
         containerfile: ${{ inputs.containerfile }}
         context: ${{ inputs.context }}
         platform: ${{ inputs.platform }}
         slsa-verify-source: ${{ inputs.slsa-verify-source }}
+        slsa-verify-branch: ${{ inputs.slsa-verify-branch }}
+        slsa-verify-workflow: ${{ inputs.slsa-verify-workflow }}
         cosign-public-key: ${{ inputs.cosign-public-key }}
         build-args: ${{ inputs.build-args }}
+        free-disk-space: ${{ inputs.free-disk-space }}
+        overwrite-ref-tag: ${{ inputs.overwrite-ref-tag }}
+        latest-tag: ${{ inputs.latest-tag }}
         signing-secret: ${{ secrets.SIGNING_SECRET }}
 
   provenance:
     needs: [build_and_push_image]
+    if: github.event_name != 'pull_request'
     permissions:
       actions: read
+      contents: read
       id-token: write
-      packages: write
-    uses: slsa-framework/slsa-github-generator/.github/workflows/generator_container_slsa3.yml@v2.1.0
+    # The one exception to SHA pinning: the certificate identity of the
+    # attester carries this ref, and verifiers match it as a tag.
+    uses: slsa-framework/actions/.github/workflows/attest_actions.yml@v0.2.3
     with:
-      image: ${{ needs.build_and_push_image.outputs.FULL_IMAGE_REF }}
-      digest: ${{ needs.build_and_push_image.outputs.IMAGE_DIGEST }}
-      registry-username: ${{ github.actor }}
-    secrets:
-      registry-password: ${{ secrets.GITHUB_TOKEN }}
+      build-from-source: false
+      version: v0.1.2
+      watch-jobs: ${{ needs.build_and_push_image.outputs.JOB_NAME }}
+      collect-artifacts: false
+      subjects: ${{ needs.build_and_push_image.outputs.IMAGE_DIGEST }}
+      artifact-name: slsa-provenance-${{ inputs.image-name }}-${{ inputs.overwrite-ref-tag }}
+
+  # Attach the provenance to the image as an OCI referrer. Consumers find it
+  # with 'oras discover'. The attester does not push to a registry.
+  push_provenance:
+    needs: [build_and_push_image, provenance]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+    - name: Install oras
+      uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+      with:
+        version: 1.4.0
+
+    - name: Download provenance
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: slsa-provenance-${{ inputs.image-name }}-${{ inputs.overwrite-ref-tag }}
+
+    - name: Attach provenance to the image
+      shell: bash
+      env:
+        FULL_IMAGE_REF: ${{ needs.build_and_push_image.outputs.FULL_IMAGE_REF }}
+        IMAGE_DIGEST: ${{ needs.build_and_push_image.outputs.IMAGE_DIGEST }}
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        echo "${GH_TOKEN}" | oras login "${FULL_IMAGE_REF%%/*}" -u "${GITHUB_ACTOR}" --password-stdin
+        REPO="${FULL_IMAGE_REF%:*}"
+        PROVENANCE=$(oras attach --artifact-type application/vnd.in-toto.provenance+dsse \
+          --format go-template --template '{{.digest}}' \
+          "${REPO}@${IMAGE_DIGEST}" \
+          'provenance.intoto.json:application/vnd.dsse.envelope.v1+json')
+        oras tag "${REPO}@${PROVENANCE}" "${IMAGE_DIGEST/:/-}-provenance"
