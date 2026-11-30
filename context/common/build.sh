@@ -71,6 +71,23 @@ mkdir -p /etc/distrobox
     curl -fLsS "${DISTROBOX_INI_URL}" | sed '/^#/d'
 } >>/etc/distrobox/distrobox.ini
 
+### Patch verification script
+# Each replacement must match, so a change upstream stops the build.
+VERIFY_SCRIPT=/usr/libexec/secureblue/verify-provenance
+verify_script=$(<"${VERIFY_SCRIPT}")
+replace_in_verify_script() {
+    [[ ${verify_script} == *"$1"* ]] || {
+        echo "${VERIFY_SCRIPT}: '$1' not found" >&2
+        exit 1
+    }
+    verify_script=${verify_script//"$1"/"$2"}
+}
+replace_in_verify_script 'ghcr.io/secureblue/*)' 'ghcr.io/marpogaus/*)'
+replace_in_verify_script 'https://github.com/secureblue/secureblue' 'https://github.com/MArpogaus/secureblue-images'
+replace_in_verify_script "branch='live'" "branch='main'"
+replace_in_verify_script '/build-all.yml@' '/build-and-publish.yml@'
+printf '%s\n' "${verify_script}" >"${VERIFY_SCRIPT}"
+
 ### Enable systemd-homed
 authselect enable-feature with-systemd-homed
 systemctl enable systemd-homed
@@ -78,7 +95,6 @@ systemctl enable systemd-homed
 ### Copy additional system files
 rsync -rzP --chown=root:root --chmod=D700,F600 /ctx/sysroot/ /
 chmod 760 /etc/NetworkManager/dispatcher.d/50-wifi-wired-exclusive.sh
-chmod 755 /usr/libexec/secureblue/verify-provenance
 chmod 644 /usr/lib/tmpfiles.d/*
 chmod -R u=rwX,og=rX /usr/share/factory
 
