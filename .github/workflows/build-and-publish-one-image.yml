@@ -69,16 +69,24 @@ jobs:
       # provenance job below needs an OIDC token.
     steps:
     # The attester matches jobs by the name the API shows, which starts with
-    # the caller's job key and can carry matrix values. Read it back.
+    # the caller's job key and can carry matrix values. Read it back. The
+    # attester parses watch-jobs as a CSV list, so the name goes out quoted.
     - name: Find the name of this job
       id: job
+      if: github.event_name != 'pull_request'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
         NAME=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs" \
-          --paginate --jq ".jobs[] | select(.status == \"in_progress\" and .runner_name == \"${RUNNER_NAME}\") | .name")
+          --paginate --jq ".jobs[] | select(.status == \"in_progress\" and .runner_name == \"${RUNNER_NAME}\") | [.name] | @csv")
+        # An empty list makes the attester wait for every job of the run,
+        # including the ones that need the provenance job.
+        if [ -z "${NAME}" ]; then
+          echo "No in-progress job with runner ${RUNNER_NAME}" >&2
+          exit 1
+        fi
         echo "name=${NAME}" >> "${GITHUB_OUTPUT}"
 
     - name: Checkout repository
@@ -86,7 +94,7 @@ jobs:
 
     - name: Build and Push Image
       id: build
-      uses: MArpogaus/image-builder-action@bf343ab21b5e5058e260f4a016cb7e39d74d1fa2  # dev
+      uses: MArpogaus/image-builder-action@959534d560676e889525d536f19bb4aeb867bb69  # dev
       with:
         image-name: ${{ inputs.image-name }}
         containerfile: ${{ inputs.containerfile }}
@@ -152,4 +160,5 @@ jobs:
           --format go-template --template '{{.digest}}' \
           "${REPO}@${IMAGE_DIGEST}" \
           'provenance.intoto.json:application/vnd.dsse.envelope.v1+json')
+        # A tag keeps the registry from removing the otherwise untagged manifest.
         oras tag "${REPO}@${PROVENANCE}" "${IMAGE_DIGEST/:/-}-provenance"
