@@ -71,12 +71,6 @@ mkdir -p /etc/distrobox
     curl -fLsS "${DISTROBOX_INI_URL}" | sed '/^#/d'
 } >>/etc/distrobox/distrobox.ini
 
-### Patch verification script
-sed -e 's:github.com/secureblue/secureblue:github.com/MArpogaus/secureblue-images:' \
-    -e 's:ghcr.io/secureblue/:ghcr.io/marpogaus/:' \
-    -e "s:branch='live':branch='main':" \
-    -i /usr/libexec/secureblue/verify-provenance.sh
-
 ### Enable systemd-homed
 authselect enable-feature with-systemd-homed
 systemctl enable systemd-homed
@@ -84,6 +78,7 @@ systemctl enable systemd-homed
 ### Copy additional system files
 rsync -rzP --chown=root:root --chmod=D700,F600 /ctx/sysroot/ /
 chmod 760 /etc/NetworkManager/dispatcher.d/50-wifi-wired-exclusive.sh
+chmod 755 /usr/libexec/secureblue/verify-provenance
 chmod 644 /usr/lib/tmpfiles.d/*
 chmod -R u=rwX,og=rX /usr/share/factory
 
