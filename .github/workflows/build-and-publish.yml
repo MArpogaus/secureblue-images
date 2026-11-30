@@ -15,7 +15,7 @@ on:
 
 jobs:
   secureblue-images:
-    name: Build and push secureblue container images
+    name: Build ${{ matrix.image-name }}
     permissions:
       contents: read
       actions: read
