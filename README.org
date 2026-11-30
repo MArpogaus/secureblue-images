@@ -16,8 +16,10 @@
 
 ** About The Project
 
-This repository contains containerfiles for building signed container images optimized for use with [[https://github.com/89luca89/distrobox][distrobox]] and [[https://github.com/containers/toolbox][toolbox]].
-The containers are cryptographically signed for enhanced security and can be safely used on security-enhanced systems like [[https://secureblue.dev/][secureblue]].
+This repository builds hardened desktop images on top of the [[https://secureblue.dev/][secureblue]] bootc images (=ghcr.io/secureblue/<image-name>:latest=).
+One containerfile builds all images: it adds a few packages, trusts the signing key of this repository and installs system files.
+The images are signed, and the build verifies the base image.
+The build matrix has Cosmic, Kinoite and Silverblue images, each in a =main= and an =nvidia= variant. An ISO workflow builds installers.
 
 Inspired by [[https://github.com/ublue-os/boxkit][ublue-os/boxkit]], this project provides a streamlined approach to creating and maintaining custom container images with proper signing infrastructure.
 
@@ -27,24 +29,20 @@ This project provides both pre-built signed images and a framework for creating 
 
 *** Prerequisites
 
-- [[https://podman.io/][Podman]] or [[https://www.docker.com/][Docker]]
-- [[https://github.com/89luca89/distrobox][Distrobox]] or [[https://github.com/containers/toolbox][Toolbox]]
+- A bootc host such as [[https://secureblue.dev/][secureblue]]
+- [[https://podman.io/][Podman]] to build the images yourself
 
 *** Using Pre-built Images
 
-**** For Regular Container Hosts
+**** Switching a Host to an Image
 
 #+begin_src bash
-# Using distrobox
-distrobox create --image ghcr.io/marpogaus/arch:latest --name arch-dev
-
-# Using toolbox
-toolbox create --image ghcr.io/marpogaus/arch:latest arch-dev
+sudo bootc switch --enforce-container-sigpolicy ghcr.io/marpogaus/kinoite-main-hardened:latest
 #+end_src
 
-**** For secureblue and Other Security-Enhanced Systems
+**** Trusting the Signatures
 
-If you run secureblue or a similar system that enforces container signing policies, you must trust the container signatures of this repository.
+If your host enforces container signing policies, it must trust the container signatures of this repository.
 Hosts that run one of the images of this repository already contain this configuration. Skip steps 1 to 3 on such hosts.
 
 1. Create a registry configuration file:
@@ -80,26 +78,19 @@ To fork this repository and create your own signed container images:
 
 1. *Fork this repository* to your GitHub account
 
-2. *Add your containerfiles* to the repository:
-   - Create directories for each image (e.g., =myimage=)
-   - Add =Dockerfile= to each directory
-   - Ensure your Dockerfile includes the toolbox/distrobox label:
-     #+begin_src dockerfile
-     LABEL com.github.containers.toolbox="true" \
-           usage="This image is meant to be used with the toolbox or distrobox command"
-     #+end_src
-
-3. *Update the build matrix* in =.github/workflows/build-and-publish.yml=:
+2. *Add an image to the build matrix* in =.github/workflows/build-and-publish.yml=.
+   All images share =containerfiles/base.containerfile= and =context/common/=, so you add no containerfile.
+   =image-name= selects the upstream secureblue image, and =extra-packages= lists extra packages to install:
    #+begin_src yaml
-   strategy:
-     matrix:
-       containerfile:
-         - ...            # existing images
-         - myimage        # your new image
-         - anothername    # another image
+   matrix:
+     include:
+     - image-name: kinoite-main-hardened
+       extra-packages: krdp
+     - image-name: myimage    # your new image
+       extra-packages: ''
    #+end_src
 
-4. *Set up container signing* (highly recommended):
+3. *Set up container signing* (highly recommended):
 
    a. Install [[https://docs.sigstore.dev/cosign/installation/][cosign]] locally:
 
@@ -117,7 +108,7 @@ To fork this repository and create your own signed container images:
 
    d. Replace the public key in the repo with your new one .
 
-5. *Push your changes* and GitHub Actions will automatically build and sign your images
+4. *Push your changes* and GitHub Actions will automatically build and sign your images
 
 ** Contributing
 
