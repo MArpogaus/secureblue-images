@@ -79,8 +79,15 @@ jobs:
         GH_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        NAME=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs" \
-          --paginate --jq ".jobs[] | select(.status == \"in_progress\" and .runner_name == \"${RUNNER_NAME}\") | [.name] | @csv")
+        # The jobs API can lag behind the start of the job, so try a few times.
+        for _ in 1 2 3 4 5; do
+          NAME=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs" \
+            --paginate --jq ".jobs[] | select(.status == \"in_progress\" and .runner_name == \"${RUNNER_NAME}\") | [.name] | @csv")
+          if [ -n "${NAME}" ]; then
+            break
+          fi
+          sleep 5
+        done
         # An empty list makes the attester wait for every job of the run,
         # including the ones that need the provenance job.
         if [ -z "${NAME}" ]; then
@@ -94,7 +101,7 @@ jobs:
 
     - name: Build and Push Image
       id: build
-      uses: MArpogaus/image-builder-action@959534d560676e889525d536f19bb4aeb867bb69  # dev
+      uses: MArpogaus/image-builder-action@ff810b54f20d81fd6a0823622e99cdcb75248633  # dev
       with:
         image-name: ${{ inputs.image-name }}
         containerfile: ${{ inputs.containerfile }}
