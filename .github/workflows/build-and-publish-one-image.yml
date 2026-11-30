@@ -82,7 +82,7 @@ jobs:
         # The jobs API can lag behind the start of the job, so try a few times.
         for _ in 1 2 3 4 5; do
           NAME=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs" \
-            --paginate --jq ".jobs[] | select(.status == \"in_progress\" and .runner_name == \"${RUNNER_NAME}\") | [.name] | @csv")
+            --paginate --jq ".jobs[] | select(.status == \"in_progress\" and .runner_name == \"${RUNNER_NAME}\") | [.name] | @csv" || true)
           if [ -n "${NAME}" ]; then
             break
           fi
@@ -101,7 +101,7 @@ jobs:
 
     - name: Build and Push Image
       id: build
-      uses: MArpogaus/image-builder-action@ff810b54f20d81fd6a0823622e99cdcb75248633  # dev
+      uses: MArpogaus/image-builder-action@ff857309da15490240406f140603ee18c931ae37  # dev
       with:
         image-name: ${{ inputs.image-name }}
         containerfile: ${{ inputs.containerfile }}
