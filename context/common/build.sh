@@ -21,7 +21,7 @@ dnf clean all
 cd /tmp
 
 # Create a registry configuration file:
-cat >/etc/containers/registries.d/ghcr.io-marpogaus.yaml <<EOF
+cat >/usr/share/containers/registries.d/ghcr.io-marpogaus.yaml <<EOF
 docker:
   ghcr.io/marpogaus:
     use-sigstore-attachments: true
@@ -34,11 +34,11 @@ USER_KEY_HASH="c2afac974df3bc064dc7a58125ee8247c4057ac620a9b01d57450c58d81c7dfd"
 # Verify and install the key
 curl -fLsS -o marpogaus.pub "${USER_KEY_URL}"
 echo "${USER_KEY_HASH}  marpogaus.pub" | sha256sum -c -
-mkdir -p /etc/pki/containers
-mv marpogaus.pub /etc/pki/containers/marpogaus-cosign.pub
+mkdir -p /usr/share/pki/containers
+mv marpogaus.pub /usr/share/pki/containers/marpogaus-cosign.pub
 
 # Update container policy to allow signed images from this repository
-POLICY_FILE="/etc/containers/policy.json"
+POLICY_FILE="/usr/share/containers/policy.json"
 
 jq --arg image_registry "ghcr.io/marpogaus" \
     --arg image_registry_key "marpogaus-cosign" \
@@ -46,14 +46,16 @@ jq --arg image_registry "ghcr.io/marpogaus" \
     { $image_registry: [
         {
             "type": "sigstoreSigned",
-            "keyPath": ("/etc/pki/containers/" + $image_registry_key + ".pub"),
+            "keyPaths": [
+                ("/usr/share/pki/containers/" + $image_registry_key + ".pub")
+            ],
             "signedIdentity": {
                 "type": "matchRepository"
             }
         }
     ] } + .' "${POLICY_FILE}" >POLICY.tmp
 
-cp POLICY.tmp /etc/containers/policy.json
+cp POLICY.tmp "${POLICY_FILE}"
 rm POLICY.tmp
 
 ### Add custom distrobox config
@@ -70,10 +72,21 @@ mkdir -p /etc/distrobox
 } >>/etc/distrobox/distrobox.ini
 
 ### Patch verification script
-sed -e 's:github.com/secureblue/secureblue:github.com/MArpogaus/secureblue-images:' \
-    -e 's:ghcr.io/secureblue/:ghcr.io/marpogaus/:' \
-    -e "s:branch='live':branch='main':" \
-    -i /usr/libexec/secureblue/verify-provenance.sh
+# Each replacement must match, so a change upstream stops the build.
+VERIFY_SCRIPT=/usr/libexec/secureblue/verify-provenance
+verify_script=$(<"${VERIFY_SCRIPT}")
+replace_in_verify_script() {
+    [[ ${verify_script} == *"$1"* ]] || {
+        echo "${VERIFY_SCRIPT}: '$1' not found" >&2
+        exit 1
+    }
+    verify_script=${verify_script//"$1"/"$2"}
+}
+replace_in_verify_script 'ghcr.io/secureblue/*)' 'ghcr.io/marpogaus/*)'
+replace_in_verify_script 'https://github.com/secureblue/secureblue' 'https://github.com/MArpogaus/secureblue-images'
+replace_in_verify_script "branch='live'" "branch='main'"
+replace_in_verify_script '/build-all.yml@' '/build-and-publish.yml@'
+printf '%s\n' "${verify_script}" >"${VERIFY_SCRIPT}"
 
 ### Enable systemd-homed
 authselect enable-feature with-systemd-homed

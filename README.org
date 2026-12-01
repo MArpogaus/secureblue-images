@@ -16,8 +16,10 @@
 
 ** About The Project
 
-This repository contains containerfiles for building signed container images optimized for use with [[https://github.com/89luca89/distrobox][distrobox]] and [[https://github.com/containers/toolbox][toolbox]].
-The containers are cryptographically signed for enhanced security and can be safely used on security-enhanced systems like [[https://secureblue.dev/][secureblue]].
+This repository builds hardened desktop images on top of the [[https://secureblue.dev/][secureblue]] bootc images (=ghcr.io/secureblue/<image-name>:latest=).
+One containerfile builds all images: it adds a few packages, trusts the signing key of this repository and installs system files.
+The images are signed, and the build verifies the base image.
+The build matrix has Cosmic, Kinoite and Silverblue images, each in a =main= and an =nvidia= variant. An ISO workflow builds installers.
 
 Inspired by [[https://github.com/ublue-os/boxkit][ublue-os/boxkit]], this project provides a streamlined approach to creating and maintaining custom container images with proper signing infrastructure.
 
@@ -27,56 +29,48 @@ This project provides both pre-built signed images and a framework for creating 
 
 *** Prerequisites
 
-- [[https://podman.io/][Podman]] or [[https://www.docker.com/][Docker]]
-- [[https://github.com/89luca89/distrobox][Distrobox]] or [[https://github.com/containers/toolbox][Toolbox]]
+- A bootc host such as [[https://secureblue.dev/][secureblue]]
+- [[https://podman.io/][Podman]] to build the images yourself
 
 *** Using Pre-built Images
 
-**** For Regular Container Hosts
+**** Switching a Host to an Image
 
 #+begin_src bash
-# Using distrobox
-distrobox create --image ghcr.io/marpogaus/arch:latest --name arch-dev
-
-# Using toolbox
-toolbox create --image ghcr.io/marpogaus/arch:latest arch-dev
+sudo bootc switch --enforce-container-sigpolicy ghcr.io/marpogaus/kinoite-main-hardened:latest
 #+end_src
 
-**** For secureblue and Other Security-Enhanced Systems
+**** Trusting the Signatures
 
-If you're running [[https://secureblue.dev/][secureblue]] or similar security-enhanced distributions that enforce container signing policies, you'll need to configure your system to trust the container signatures.
+If your host enforces container signing policies, it must trust the container signatures of this repository.
+Hosts that run one of the images of this repository already contain this configuration. Skip steps 1 to 3 on such hosts.
 
 1. Create a registry configuration file:
    #+begin_src bash
-     mkdir -p $HOME/.config/containers/registries.d
-     cat > $HOME/.config/containers/registries.d/ghcr.io-marpogaus.yaml << EOF
-      docker:
-        ghcr.io/marpogaus:
-          use-sigstore-attachments: true
-      EOF
+   mkdir -p $HOME/.config/containers/registries.d
+   cat > $HOME/.config/containers/registries.d/ghcr.io-marpogaus.yaml << EOF
+   docker:
+     ghcr.io/marpogaus:
+       use-sigstore-attachments: true
+   EOF
    #+end_src
 
-2. Update your container policy to allow signed images from this repository:
+2. Download and install the public key:
    #+begin_src bash
-   # Backup existing policy
-   cp /etc/containers/policy.json $HOME/.config/containers/policy.json.bak
-
-   jq '.transports.docker["ghcr.io/marpogaus"] = [{"type": "sigstoreSigned", "keyPath": "/etc/pki/containers/marpogaus-cosign.pub", "signedIdentity": {"type": "matchRepository"}}]' $HOME/.config/containers/policy.json.bak > $HOME/.config/containers/policy.json
+   mkdir -p $HOME/.config/pki/containers
+   curl -o $HOME/.config/pki/containers/marpogaus-cosign.pub https://raw.githubusercontent.com/MArpogaus/secureblue-images/main/cosign.pub
    #+end_src
 
-3. Download and install the public key:
+3. Create a container policy that allows signed images from this repository.
+   The default policy of the host is in =/usr/share/containers/policy.json=.
    #+begin_src bash
-   # Create directory for custom keys
-   sudo mkdir -p $HOME/.config/pki/containers
-
-   # Download the public key
-   curl -o cosign.pub https://raw.githubusercontent.com/MArpogaus/secureblue-images/main/cosign.pub
-
-   # Install the key
-   sudo cp cosign.pub $HOME/.config/pki/containers/marpogaus-cosign.pub
+   jq --arg key "$HOME/.config/pki/containers/marpogaus-cosign.pub" '.transports.docker |= {"ghcr.io/marpogaus": [{"type": "sigstoreSigned", "keyPaths": [$key], "signedIdentity": {"type": "matchRepository"}}]} + .' /usr/share/containers/policy.json > $HOME/.config/containers/policy.json
    #+end_src
 
-For rootful Containers container access, you'll need to modify the system policy directly.
+For rootful containers, write the policy to =/etc/containers/policy.json= and the registry file to =/etc/containers/registries.d/=.
+Put the key in a root-owned directory and set =keyPaths= to that path.
+
+To verify the provenance of a host image from this repository, run =/usr/libexec/secureblue/verify-provenance=.
 
 *** Creating Your Own Images
 
@@ -84,26 +78,19 @@ To fork this repository and create your own signed container images:
 
 1. *Fork this repository* to your GitHub account
 
-2. *Add your containerfiles* to the repository:
-   - Create directories for each image (e.g., =myimage=)
-   - Add =Dockerfile= to each directory
-   - Ensure your Dockerfile includes the toolbox/distrobox label:
-     #+begin_src dockerfile
-     LABEL com.github.containers.toolbox="true" \
-           usage="This image is meant to be used with the toolbox or distrobox command"
-     #+end_src
-
-3. *Update the build matrix* in =.github/workflows/build-and-publish.yml=:
+2. *Add an image to the build matrix* in =.github/workflows/build-and-publish.yml=.
+   All images share =containerfiles/base.containerfile= and =context/common/=, so you add no containerfile.
+   =image-name= selects the upstream secureblue image, and =extra-packages= lists extra packages to install:
    #+begin_src yaml
-   strategy:
-     matrix:
-       containerfile:
-         - ...            # existing images
-         - myimage        # your new image
-         - anothername    # another image
+   matrix:
+     include:
+     - image-name: kinoite-main-hardened
+       extra-packages: krdp
+     - image-name: cosmic-main-hardened    # any image of ghcr.io/secureblue
+       extra-packages: ''
    #+end_src
 
-4. *Set up container signing* (highly recommended):
+3. *Set up container signing* (highly recommended):
 
    a. Install [[https://docs.sigstore.dev/cosign/installation/][cosign]] locally:
 
@@ -121,11 +108,11 @@ To fork this repository and create your own signed container images:
 
    d. Replace the public key in the repo with your new one .
 
-5. *Push your changes* and GitHub Actions will automatically build and sign your images
+4. *Push your changes* and GitHub Actions will automatically build and sign your images
 
 ** Contributing
 
-Any contributions are greatly appreciated! If you have a question, an issue or would like to contribute, please read our [[file:CONTRIBUTING.md][contributing guidelines]].
+Contributions are welcome. Open an issue or a pull request.
 
 ** License
 

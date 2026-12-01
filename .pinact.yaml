@@ -3,10 +3,10 @@
 version: 3
 
 rules:
-# The SLSA generator must be referenced by semver tag, not by commit SHA: the
-# reusable workflow resolves its own source from the tag when it builds the
-# provenance, and a SHA reference breaks verification.
+# The SLSA attester must be referenced by semver tag, not by commit SHA: its
+# certificate identity carries the ref of the `uses:` line and verifiers match
+# it as a tag.
 - ignore: true
   conditions:
   - expr: |
-      ActionName matches "slsa-framework/slsa-github-generator/.*" && ActionVersion matches "v\\d+\\.\\d+\\.\\d+"
+      ActionName matches "slsa-framework/actions/.github/workflows/.*" && ActionVersion matches "v\\d+\\.\\d+\\.\\d+"
