@@ -25,7 +25,7 @@ Inspired by [[https://github.com/ublue-os/boxkit][ublue-os/boxkit]], this projec
 
 ** Getting Started
 
-This project provides both pre-built signed images and a framework for creating your own custom signed containers.
+This project provides pre-built signed images.
 
 *** Prerequisites
 
