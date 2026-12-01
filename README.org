@@ -72,44 +72,6 @@ Put the key in a root-owned directory and set =keyPaths= to that path.
 
 To verify the provenance of a host image from this repository, run =/usr/libexec/secureblue/verify-provenance=.
 
-*** Creating Your Own Images
-
-To fork this repository and create your own signed container images:
-
-1. *Fork this repository* to your GitHub account
-
-2. *Add an image to the build matrix* in =.github/workflows/build-and-publish.yml=.
-   All images share =containerfiles/base.containerfile= and =context/common/=, so you add no containerfile.
-   =image-name= selects the upstream secureblue image, and =extra-packages= lists extra packages to install:
-   #+begin_src yaml
-   matrix:
-     include:
-     - image-name: kinoite-main-hardened
-       extra-packages: krdp
-     - image-name: cosmic-main-hardened    # any image of ghcr.io/secureblue
-       extra-packages: ''
-   #+end_src
-
-3. *Set up container signing* (highly recommended):
-
-   a. Install [[https://docs.sigstore.dev/cosign/installation/][cosign]] locally:
-
-   b. Generate signing keys:
-      #+begin_src bash
-      cosign generate-key-pair
-      # Press Enter when asked for password (leave empty)
-      #+end_src
-
-   c. Add the private key to GitHub secrets:
-      - Go to your repository Settings → Security → Secrets and variables → Actions
-      - Create a new secret named =SIGNING_SECRET=
-      - Copy the contents of =cosign.key= into the secret value
-      - *Never share or commit the =cosign.key= file*
-
-   d. Replace the public key in the repo with your new one .
-
-4. *Push your changes* and GitHub Actions will automatically build and sign your images
-
 ** Contributing
 
 Contributions are welcome. Open an issue or a pull request.
