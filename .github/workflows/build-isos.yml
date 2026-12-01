@@ -17,7 +17,6 @@ jobs:
     permissions:
       contents: read # read repo contents
       packages: read # pull images for iso generation
-      #id-token: write # generate token for signing
     strategy:
       matrix:
         image:
@@ -76,7 +75,6 @@ jobs:
       shell: bash
       env:
         IMAGE_NAME: ${{ matrix.image }}
-        ISO_SIGNING_KEY: ${{ secrets.ISO_SIGNING_KEY }}
       run: |
         sudo chown $(whoami) "${IMAGE_NAME}.iso" "${IMAGE_NAME}.iso-CHECKSUM"
 
@@ -90,8 +88,6 @@ jobs:
         mv "${IMAGE_NAME}.iso-CHECKSUM" "${CHECKSUM_NAME}"
         mv "${ISO_NAME}" "$TARGET_OUTPUT_DIRECTORY"
         mv "${CHECKSUM_NAME}" "$TARGET_OUTPUT_DIRECTORY"
-        # cd "$TARGET_OUTPUT_DIRECTORY"
-        # TODO: Sign CHECKSUM
 
         echo "output-directory=${TARGET_OUTPUT_DIRECTORY}" >> ${GITHUB_OUTPUT}
 
