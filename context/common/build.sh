@@ -59,9 +59,8 @@ cp POLICY.tmp "${POLICY_FILE}"
 rm POLICY.tmp
 
 ### Add custom distrobox config
-# Assemble profiles are generated from the image matrix in MArpogaus/distrobox-images,
-# so this list cannot go stale the way the previous hand-written one did. The
-# generated file already carries pull=true/replace=true.
+# Assemble profiles are generated from the image matrix in MArpogaus/distrobox-images.
+# The generated file already carries pull=true/replace=true.
 DISTROBOX_INI_URL="https://raw.githubusercontent.com/MArpogaus/distrobox-images/refs/heads/main/distrobox.ini"
 
 mkdir -p /etc/distrobox
