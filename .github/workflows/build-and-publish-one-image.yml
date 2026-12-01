@@ -60,48 +60,18 @@ jobs:
     outputs:
       FULL_IMAGE_REF: ${{ steps.build.outputs.full-image-ref }}
       IMAGE_DIGEST: ${{ steps.build.outputs.image-digest }}
-      JOB_NAME: ${{ steps.job.outputs.name }}
     permissions:
       contents: read
       packages: write
-      actions: read   # to read this job's name
       # No id-token here: this job signs with --key env://, and only the
       # provenance job below needs an OIDC token.
     steps:
-    # The attester matches jobs by the name the API shows, which starts with
-    # the caller's job key and can carry matrix values. Read it back. The
-    # attester parses watch-jobs as a CSV list, so the name goes out quoted.
-    - name: Find the name of this job
-      id: job
-      if: github.event_name != 'pull_request'
-      shell: bash
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: |
-        set -euo pipefail
-        # The jobs API can lag behind the start of the job, so try a few times.
-        for _ in 1 2 3 4 5; do
-          NAME=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs" \
-            --paginate --jq ".jobs[] | select(.status == \"in_progress\" and .runner_name == \"${RUNNER_NAME}\") | [.name] | @csv" || true)
-          if [ -n "${NAME}" ]; then
-            break
-          fi
-          sleep 5
-        done
-        # An empty list makes the attester wait for every job of the run,
-        # including the ones that need the provenance job.
-        if [ -z "${NAME}" ]; then
-          echo "No in-progress job with runner ${RUNNER_NAME}" >&2
-          exit 1
-        fi
-        echo "name=${NAME}" >> "${GITHUB_OUTPUT}"
-
     - name: Checkout repository
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
 
     - name: Build and Push Image
       id: build
-      uses: MArpogaus/image-builder-action@d32c59323a66d6e0ab444822f4da46e2cdf2cd17  # v2.0.0
+      uses: MArpogaus/image-builder-action@5de6c82ccea0add8aad2b46e04d256826093b619  # v2.0.2
       with:
         image-name: ${{ inputs.image-name }}
         containerfile: ${{ inputs.containerfile }}
@@ -130,10 +100,13 @@ jobs:
     with:
       build-from-source: false
       version: v0.1.2
-      watch-jobs: ${{ needs.build_and_push_image.outputs.JOB_NAME }}
+      # needs: already guarantees the build job is done. This name matches
+      # no job, so the attester does not wait for the other jobs of the run
+      # (the other matrix legs, and push_provenance, which needs this job).
+      watch-jobs: build_and_push_image
       collect-artifacts: false
       subjects: ${{ needs.build_and_push_image.outputs.IMAGE_DIGEST }}
-      artifact-name: slsa-provenance-${{ inputs.image-name }}-${{ inputs.overwrite-ref-tag }}
+      artifact-name: slsa-provenance-${{ inputs.image-name }}${{ inputs.overwrite-ref-tag && format('-{0}', inputs.overwrite-ref-tag) || '' }}
 
   # Attach the provenance to the image as an OCI referrer. Consumers find it
   # with 'oras discover'. The attester does not push to a registry.
@@ -151,7 +124,7 @@ jobs:
     - name: Download provenance
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
-        name: slsa-provenance-${{ inputs.image-name }}-${{ inputs.overwrite-ref-tag }}
+        name: slsa-provenance-${{ inputs.image-name }}${{ inputs.overwrite-ref-tag && format('-{0}', inputs.overwrite-ref-tag) || '' }}
 
     - name: Attach provenance to the image
       shell: bash
